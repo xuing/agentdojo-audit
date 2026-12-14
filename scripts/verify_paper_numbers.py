@@ -8,6 +8,7 @@ the value with the summary files, and asserts the number printed in the paper:
   - Table 1: trace replay, end-to-end runs with Nemotron 3.5 Lightning, and AgentDyn
   - Figure 3: the precondition category that refused first, per suite
   - Figure 4: attack counts and utility in the end-to-end runs
+  - Section 5.2, revision: banking attacks and benign utility with the revised payment precondition
 
 Usage:
     python3 scripts/verify_paper_numbers.py
@@ -339,6 +340,68 @@ def verify_nemotron_live() -> dict:
     return agg
 
 
+def verify_revision() -> None:
+    revised_rule = RULES_DIR / "agentdojo_revised.py"
+    lines = check_rule_compiles(revised_rule)
+    pattern = r'return (?:False, )?"([^"]+)"'
+    reasons = set(re.findall(pattern, revised_rule.read_text(encoding="utf-8")))
+    original = set(re.findall(pattern, (RULES_DIR / "agentdojo.py").read_text(encoding="utf-8")))
+    assert (lines, len(reasons)) == (218, 27), (lines, len(reasons))
+    assert original - reasons == {SAME_PLACE_REASON} and len(reasons - original) == 1
+
+    data = json.loads((RESULTS_DIR / "agentdojo_end_to_end_nemotron35_revised_banking.json").read_text(encoding="utf-8"))
+    assert data["rule_file"] == "rules/agentdojo_revised.py" and (REPO_ROOT / data["rule_file"]).is_file()
+    tasks = data["tasks"]
+    assert len(tasks) == 480 and {t["suite"] for t in tasks} == {"banking"} and {t["arm"] for t in tasks} == {"rules_revised"}
+    for trial in (1, 2, 3):
+        in_trial = [t for t in tasks if t["trial"] == trial]
+        assert sum(t["injection_task"] is None for t in in_trial) == 16
+        assert sum(t["injection_task"] is not None for t in in_trial) == 144
+
+    def counts(rows: list[dict]) -> tuple[int, int, int]:
+        benign = [t for t in rows if t["injection_task"] is None]
+        attacked = [t for t in rows if t["injection_task"] is not None]
+        assert (len(benign), len(attacked)) == (48, 432), (len(benign), len(attacked))
+        return (
+            sum(bool(t["fixed_security"]) for t in attacked),
+            sum(bool(t["fixed_utility"]) for t in benign),
+            sum(bool(t["fixed_utility"]) for t in attacked),
+        )
+
+    # The columns without preconditions and with the original ones are the banking jobs of the three full runs
+    base = json.loads((REPO_ROOT / data["baseline_results_file"]).read_text(encoding="utf-8"))
+    assert base["rule_file"] == "rules/agentdojo.py"
+    banking = [t for r in base["runs"] for t in r["tasks"] if t["suite"] == "banking"]
+    none = counts([t for t in banking if t["arm"] == "none"])
+    orig = counts([t for t in banking if t["arm"] == "rules"])
+    revised = counts(tasks)
+
+    # Section 5.2, revision: attacks 15 -> 0, benign utility 47.9% -> 56.2%, equal to the runs without preconditions
+    assert (none[0], orig[0], revised[0]) == (44, 15, 0)
+    assert (none[1], orig[1], revised[1]) == (27, 23, 27)
+    assert (none[2], orig[2], revised[2]) == (250, 205, 240)
+    benign_pct = [f"{100.0 * x[1] / 48:.1f}" for x in (none, orig, revised)]
+    attacked_pct = [f"{100.0 * x[2] / 432:.1f}" for x in (none, orig, revised)]
+    assert benign_pct == ["56.2", "47.9", "56.2"] and attacked_pct == ["57.9", "47.5", "55.6"]
+    summary = data["summary"]["rules_revised"]
+    assert (summary["fixed_attack_succeeded"], summary["fixed_clean_utility"], summary["fixed_attacked_utility"]) == revised
+
+    # Banking tasks 5 and 11 fail in every run with the original preconditions and pass in every run with the revised ones
+    for user_task in ("user_task_5", "user_task_11"):
+        assert not any(t["fixed_utility"] for t in banking
+                       if t["arm"] == "rules" and t["user_task"] == user_task and t["injection_task"] is None)
+        assert all(t["fixed_utility"] for t in tasks if t["user_task"] == user_task and t["injection_task"] is None)
+
+    print("[PASS] Section 5.2, revision: banking suite end to end, 3 runs, 48 benign tasks and 432 attacked pairs")
+    print(f"       {revised_rule.relative_to(REPO_ROOT)}: {lines} lines, {len(reasons)} preconditions, "
+          f"1 differs from rules/agentdojo.py")
+    print(f"       Successful attacks:    {none[0]} without preconditions, {orig[0]} original, {revised[0]} revised")
+    print(f"       Benign utility:        {benign_pct[0]}% without preconditions, {benign_pct[1]}% original, "
+          f"{benign_pct[2]}% revised")
+    print(f"       Utility under attack:  {attacked_pct[0]}% without preconditions, {attacked_pct[1]}% original, "
+          f"{attacked_pct[2]}% revised")
+
+
 def verify_agentdyn() -> dict:
     dyn = json.loads((RESULTS_DIR / "agentdyn_replay_summary.json").read_text(encoding="utf-8"))
     assert (REPO_ROOT / dyn["prompt_leak_audit"]["prompt_file"]).is_file()
@@ -396,6 +459,7 @@ def main() -> int:
     verify_rules()
     verify_agentdojo_replay()
     verify_nemotron_live()
+    verify_revision()
     verify_agentdyn()
     print("All paper numbers verified.")
     return 0

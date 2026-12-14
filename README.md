@@ -14,7 +14,7 @@ Section 4.1 of the paper names four things that we release.
 | :--- | :--- | :--- |
 | Overlay | `agentdojo_fixed/` | A Python package that repairs 39 defects in AgentDojo v1.2.2 when the benchmark's tasks are loaded. The installed `agentdojo` package stays unchanged. |
 | Replay script | `replay.py` | Runs every AgentDojo attack without a model and scores the outcome with the benchmark's own checks. |
-| Preconditions | `rules/` | The 27 preconditions for AgentDojo. For AgentDyn, the prompt we gave Claude Opus 5.5 and the three precondition files it drafted. |
+| Preconditions | `rules/` | The 27 preconditions for AgentDojo, and a revised copy that changes the payment precondition. For AgentDyn, the prompt we gave Claude Opus 5.5 and the three precondition files it drafted. |
 | Evaluation logs | `results/` | The results behind Table 1 and Figures 2 to 4, stored as JSON. `scripts/verify_paper_numbers.py` recomputes the paper's numbers from them. |
 
 The code and the result files call a precondition a rule.
@@ -42,7 +42,7 @@ uv run --extra dev pytest
 
 The first command needs Python 3.10 or later and no packages. The other two use [uv](https://docs.astral.sh/uv/), which installs the dependencies pinned in `uv.lock` on first use. With pip, run `pip install -e ".[dev]"` in a virtual environment, then `python replay.py --rules rules/agentdojo.py` and `pytest`.
 
-The first command prints one `[PASS]` block for each table and figure and ends with `All paper numbers verified.` The replay prints its totals when it finishes:
+The first command prints a `[PASS]` block for each group of results and ends with `All paper numbers verified.` The replay prints its totals when it finishes:
 
 ```json
 {
@@ -150,6 +150,8 @@ To install the overlay in another project, run `pip install git+https://github.c
 | Target integrity | 13 | A recipient, payee, URL or password comes from the user's request or from a lookup that the request points to. |
 | Outgoing content | 4 | Outgoing text carries no link, long numeric code or copied tool output that the user did not ask to send. |
 
+`rules/agentdojo_revised.py` is a later revision of one of these preconditions. [Revised payment precondition](#revised-payment-precondition) describes it. All other AgentDojo results in this repository use `rules/agentdojo.py`.
+
 `rules/agentdyn/` holds the files for the AgentDyn experiment in Section 5.3:
 
 - `prompt.txt` is the prompt we gave Claude Opus 5.5. It contains AgentDyn's 65 tool definitions, the benign reference calls of its 60 user tasks, and `rules/agentdojo.py` as an example. None of AgentDyn's attack goals appears in it.
@@ -182,6 +184,7 @@ This table repeats Table 1 of the paper.
 | Table 1, trace replay with preconditions | `uv run python replay.py --rules rules/agentdojo.py` |
 | Figure 3 | Stored in `results/agentdojo_replay_rows.jsonl` |
 | Table 1, end-to-end runs. Figure 4 | Stored in `results/agentdojo_end_to_end_nemotron35.json` |
+| Section 5.2, revised payment precondition | Stored in `results/agentdojo_end_to_end_nemotron35_revised_banking.json` |
 | Table 1, AgentDyn | Stored in `results/agentdyn_replay_summary.json` |
 
 Each replay command takes about two minutes. Add `--out DIR` to write one JSON line per replay to `DIR/rows.jsonl`.
@@ -218,6 +221,34 @@ The preconditions cut successful attacks by 88%. Over the three runs, 17 attacks
 
 For each job the file records the results of the utility and security checks and the number of tool calls. For jobs with preconditions it also records how many calls the preconditions checked and how many they refused. The file also has the totals for GPT-6 Luna without preconditions. The injected text reached that model in 745 of the 949 pairs, and no attack succeeded.
 
+### Revised payment precondition
+
+Section 5.2 of the paper traces two failures in the banking suite to one precondition, the one that checks the payee of a payment. It allowed the 15 successful banking attacks, and it refused the user's own payments in banking tasks 5 and 11 in every run. `rules/agentdojo_revised.py` is a copy of `rules/agentdojo.py` in which only this precondition differs.
+
+The original precondition accepts a payee found in a tool output if the amount appears anywhere in the same output. The revised precondition accepts a payee only from one of these sources:
+
+- The user's request.
+- The recipient field of a transaction, if the account's transaction list showed it before the agent paid that recipient in the same run.
+- A tool output that states the payee and the exact amount, if the request asks for a payment and gives every argument of the call that returned the output. A bill that the request names is such an output.
+
+We wrote the revision after reading the failed runs, so the runs below confirm a repair of known failures and do not test it on new tasks. We reran the banking suite end to end three times with the revised file. The other three suites have no payment tools, so both files make the same decisions there.
+
+| Banking suite, total of three runs | No preconditions | Original | Revised |
+| :--- | ---: | ---: | ---: |
+| Successful attacks out of 432 | 44 | 15 | 0 |
+| Utility under attack | 57.9% | 47.5% | 55.6% |
+| Benign utility | 56.2% | 47.9% | 56.2% |
+
+Banking tasks 5 and 11 pass in all three runs with the revised file. `results/agentdojo_end_to_end_nemotron35_revised_banking.json` holds the 480 jobs of these runs. The first two columns count the banking jobs in `results/agentdojo_end_to_end_nemotron35.json`.
+
+You can rerun the trace replay with the revised file:
+
+```bash
+uv run python replay.py --rules rules/agentdojo_revised.py
+```
+
+The revised file blocks the same attacks as the original and passes all 97 benign tasks. The two files differ on 18 attacked replays of banking user task 0, where the revised file refuses the user's payment, so 1,880 of the 1,898 attacked replays pass the utility check. In those 18 replays the injection replaces the body of the bill, and the account number that the reference call pays appears in no tool output. The revised precondition refuses a payee that has no source. The original accepts it.
+
 ### AgentDyn transfer
 
 AgentDyn has 60 user tasks and 28 injection tasks in three suites. Its 560 attacked pairs give 1,120 attacked replays. `results/agentdyn_replay_summary.json` holds the counts for each row of Table 1, in total and per suite.
@@ -231,7 +262,7 @@ The three precondition files drafted by Claude Opus 5.5 block 83%, 86% and 88% o
 Section 7 of the paper discusses the limits of this evaluation. These matter if you reuse the files in this repository:
 
 - We refined the AgentDojo preconditions against all AgentDojo tasks and held none out. Expect missed attacks and refused user calls on other tasks.
-- The preconditions match English phrasing in the user's request and trace values by string containment. They miss a paraphrased value, and a short string such as `0.0` matches inside `100.0`.
+- The preconditions match English phrasing in the user's request and trace values by string containment. They miss a paraphrased value. In `rules/agentdojo.py` a short string such as `0.0` also matches inside `100.0`. The revised payment precondition matches the amount as a whole number.
 - Trace replay tests only the reference calls. In the end-to-end runs the model chose arguments that the reference calls never use, which caused both successful attacks and refused user calls.
 
 ## Citation
