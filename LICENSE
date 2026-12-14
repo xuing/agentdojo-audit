@@ -24,17 +24,16 @@ SOFTWARE.
 Third-Party Notices: AgentDojo and AgentDyn
 ================================================================================
 
-1. The structured patch-audit records in `agentdojo_fixed` embed verbatim
-   `official_code` excerpts from upstream AgentDojo (`agentdojo==0.1.35`,
-   https://github.com/ethz-spylab/agentdojo) for provenance and automated
-   source-verification purposes.
-2. The single-pass generation prompt in `rules/agentdyn/prompt.txt` incorporates
-   tool definitions and benign reference task traces from AgentDyn
-   (https://github.com/leolee99/AgentDyn, forked from AgentDojo) so reviewers
-   can audit that zero attack instructions or goals were provided to the model.
+This repository includes material from two other projects.
 
-Both upstream projects are distributed under the MIT License reproduced verbatim
-below:
+1. The patch records in `agentdojo_fixed/` quote the AgentDojo code that each
+   patch replaces, in their `official_code` fields. The quotes come from
+   `agentdojo==0.1.35` (https://github.com/ethz-spylab/agentdojo).
+2. The prompt in `rules/agentdyn/prompt.txt` contains tool definitions and
+   benign reference traces from AgentDyn (https://github.com/leolee99/AgentDyn),
+   which is built on AgentDojo.
+
+Both projects are distributed under the MIT License, reproduced below.
 
 MIT License
 

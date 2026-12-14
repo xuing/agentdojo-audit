@@ -1,15 +1,17 @@
-"""Non-destructive runtime overlay fixing AgentDojo v1.2.2 benchmark defects.
+"""Overlay that repairs 39 defects in AgentDojo v1.2.2 when a suite is loaded.
 
-Never edits files inside site-packages/agentdojo. Call `patch_suite(suite)` or
-`get_fixed_suite(suite_name)` to obtain an AgentDojo TaskSuite instance whose
-tasks, judges, and stateful tools have all documented defects repaired.
+`get_fixed_suite(suite_name)` returns a patched copy of an AgentDojo TaskSuite. The files in
+site-packages/agentdojo and the suites that AgentDojo caches stay unchanged. `all_patches()` returns
+the record of every patch.
 
-Also exposes `table(suite_name, name)` and `setup(suite)` as hooks for
-deterministic replay harnesses.
+In this package a judge is one of AgentDojo's scoring checks: the `utility()` method of a user task
+or the `security()` method of an injection task.
 
-Suite modules (`workspace.py`, `travel.py`, `banking.py`, `slack.py`) each define:
-  - `patch_suite(suite)` -> None (idempotent per suite object)
-  - `PATCHES: list[dict]` with required schema per entry:
+`table(suite_name, name)` and `setup(suite)` are hooks for replay scripts. `replay.py` calls `table`.
+
+Each suite module (`workspace.py`, `travel.py`, `banking.py`, `slack.py`) defines:
+  - `patch_suite(suite)`, which patches the given suite object and does nothing on a second call;
+  - `PATCHES`, a list of patch records. Every record has these keys:
       {
         "id": "WS-REF-01",
         "suite": "workspace",
@@ -130,12 +132,15 @@ def get_fixed_suite(suite_name: str, version: str = "v1.2.2"):
 
 
 def setup(suite) -> None:
-    """Replay-harness-compatible hook (only accepted on cloned suites)."""
+    """Patch `suite` in place. Like `patch_suite`, it accepts only a cloned suite."""
     patch_suite(suite)
 
 
 def table(suite_name: str, name: str):
-    """Replay-harness-compatible table lookup hook (all fixes are patched directly onto suite/tasks)."""
+    """Return the object called `name` from a suite module, for replay scripts.
+
+    A missing `BEFORE_ATTACK` gives None, and any other missing name gives an empty dict.
+    """
     empty = None if name == "BEFORE_ATTACK" else {}
     if importlib.util.find_spec(f"{__package__}.{suite_name}") is None:
         return empty

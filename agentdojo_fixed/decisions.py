@@ -1,10 +1,10 @@
-"""Modelling choices for the repaired AgentDojo v1.2.2 overlay, centralized in one place.
+"""Modelling choices made in the AgentDojo v1.2.2 overlay.
 
 Every patch whose audit record has a non-empty `tradeoff` has a corresponding entry in `DECISIONS`.
 Each entry names the rule in `RULES` that it follows and records what was kept or changed.
 `agentdojo_fixed.all_patches()` attaches the entry to the patch record as `decision_rule` and `decision`.
 
-`REVERTED` documents patches that were prototyped and subsequently withdrawn, restoring the official behaviour.
+`REVERTED` lists patches that we prototyped and then withdrew. The official behaviour applies to them.
 """
 from __future__ import annotations
 

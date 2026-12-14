@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: "If you use this repository, please cite the paper."
+title: "Code and data for 'Mitigating Indirect Prompt Injection in LLM Agents with Contract Preconditions'"
+type: software
+authors:
+  - family-names: Xu
+    given-names: Pengfei
+    affiliation: Japan Advanced Institute of Science and Technology
+  - family-names: Beuran
+    given-names: Razvan
+    affiliation: Japan Advanced Institute of Science and Technology
+repository-code: "https://github.com/xuing/agentdojo-audit"
+license: MIT
+preferred-citation:
+  type: conference-paper
+  title: "Mitigating Indirect Prompt Injection in LLM Agents with Contract Preconditions"
+  authors:
+    - family-names: Xu
+      given-names: Pengfei
+    - family-names: Beuran
+      given-names: Razvan
+  collection-title: "2027 Symposium on Cryptography and Information Security (SCIS 2027)"
+  conference:
+    name: "2027 Symposium on Cryptography and Information Security (SCIS 2027)"
+    city: Hiroshima
+    country: JP
+  year: 2027
+  month: 1

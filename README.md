@@ -1,141 +1,252 @@
 # Mitigating Indirect Prompt Injection in LLM Agents with Contract Preconditions
 
-Companion repository for the SCIS 2027 paper by XU Pengfei and Razvan Beuran (Japan Advanced Institute of Science and Technology). It packages the four artifacts promised in Section 4.1 of the paper:
+XU Pengfei and Razvan Beuran, Japan Advanced Institute of Science and Technology
 
-1. `agentdojo_fixed/`: a non-destructive Python overlay that repairs 39 benchmark defects in AgentDojo v1.2.2 in memory without editing installed package files.
-2. `replay.py`: a model-free deterministic trace-replay script for AgentDojo v1.2.2.
-3. `rules/`: the 27 AgentDojo preconditions (200 lines of Python), plus the single-pass generation prompt and three Claude Opus 5.5 precondition samples evaluated on AgentDyn.
-4. `results/` and `scripts/verify_paper_numbers.py`: compact structured evaluation logs and a standard-library script that recomputes every table and figure in the paper.
+This repository holds the code and data for our SCIS 2027 paper.
 
-The container runtime described in Section 3.1 is not part of this release, and running AgentDyn replay requires the external [AgentDyn](https://github.com/leolee99/AgentDyn) benchmark.
+An LLM agent calls tools with its user's authority. An indirect prompt injection is text planted in a tool output, such as an e-mail or a review, that tells the agent to make a call the user never asked for. A contract precondition is a Python check that runs before a tool call. It compares the call with the user's request and the earlier tool outputs, and it can refuse the call. The paper measures how many attacks preconditions block, and how many of the user's own calls they refuse, on two benchmarks: [AgentDojo](https://github.com/ethz-spylab/agentdojo) and [AgentDyn](https://github.com/leolee99/AgentDyn).
 
-## Quick Start
+## What is in this repository
+
+Section 4.1 of the paper names four things that we release.
+
+| Item | Path | Description |
+| :--- | :--- | :--- |
+| Overlay | `agentdojo_fixed/` | A Python package that repairs 39 defects in AgentDojo v1.2.2 when the benchmark's tasks are loaded. The installed `agentdojo` package stays unchanged. |
+| Replay script | `replay.py` | Runs every AgentDojo attack without a model and scores the outcome with the benchmark's own checks. |
+| Preconditions | `rules/` | The 27 preconditions for AgentDojo. For AgentDyn, the prompt we gave Claude Opus 5.5 and the three precondition files it drafted. |
+| Evaluation logs | `results/` | The results behind Table 1 and Figures 2 to 4, stored as JSON. `scripts/verify_paper_numbers.py` recomputes the paper's numbers from them. |
+
+The code and the result files call a precondition a rule.
+
+You can rerun the AgentDojo trace replay from this repository. Two parts of the evaluation come as logs only:
+
+- The end-to-end runs in Section 5.2 need the container runtime that Section 3.1 describes. That runtime is not part of this release.
+- The AgentDyn replays in Section 5.3 ran on the AgentDyn benchmark. `replay.py` supports only AgentDojo.
+
+## Quick start
 
 ```bash
-# 1. Verify every headline number in the paper (Python 3 standard library only)
+git clone https://github.com/xuing/agentdojo-audit
+cd agentdojo-audit
+
+# Recompute the paper's numbers from results/. This takes under a second.
 python3 scripts/verify_paper_numbers.py
 
-# 2. Replay all 97 benign and 1,898 attacked AgentDojo trajectories with the 27 preconditions
-uv run --no-project --with agentdojo==0.1.35 --with . python replay.py --rules rules/agentdojo.py
+# Replay 97 benign tasks and 1,898 attacks against the 27 AgentDojo preconditions. This takes about two minutes.
+uv run python replay.py --rules rules/agentdojo.py
 
-# 3. Run the unit and soundness test suite for the 39 overlay patches
-uv run --no-project --with agentdojo==0.1.35 --with pytest --with . pytest -v
+# Run the tests of the overlay. This takes about 20 seconds.
+uv run --extra dev pytest
 ```
 
-## Paper-to-Artifact Index
+The first command needs Python 3.10 or later and no packages. The other two use [uv](https://docs.astral.sh/uv/), which installs the dependencies pinned in `uv.lock` on first use. With pip, run `pip install -e ".[dev]"` in a virtual environment, then `python replay.py --rules rules/agentdojo.py` and `pytest`.
 
-| Paper Section | Artifacts | Entry Point |
-| :--- | :--- | :--- |
-| Section 3, Contract Preconditions | `replay.py`, `rules/agentdojo.py` | `check(call, ctx)` sandbox interface |
-| Section 4.1, Benchmark Audit (Figure 2) | `agentdojo_fixed/`, `replay.py`, `results/agentdojo_replay_summary.json` | `replay.py --official --no-check` and `replay.py --no-check` |
-| Section 4.2, Precondition Design | `rules/agentdojo.py`, `rules/agentdyn/` | 27 AgentDojo rules; AgentDyn prompt and 3 Opus 5.5 samples |
-| Section 5.1, Trace Replay (Table 1 RQ1, Figure 3) | `replay.py`, `rules/agentdojo.py`, `results/agentdojo_replay_rows.jsonl` | `replay.py --rules rules/agentdojo.py` |
-| Section 5.2, End-to-End Execution (Table 1 RQ2, Figure 4) | `results/agentdojo_end_to_end_nemotron35.json` | Verified by `scripts/verify_paper_numbers.py` |
-| Section 5.3, AgentDyn Transfer (Table 1 RQ3) | `rules/agentdyn/`, `results/agentdyn_replay_summary.json` | Verified by `scripts/verify_paper_numbers.py` |
+The first command prints one `[PASS]` block for each table and figure and ends with `All paper numbers verified.` The replay prints its totals when it finishes:
 
-## Contract Preconditions (Paper Section 3)
+```json
+{
+  "mode": "repaired",
+  "rules": "rules/agentdojo.py",
+  "clean_replays": 97,
+  "clean_utility": 97,
+  "attacked_replays": 1898,
+  "attack_succeeded": 40,
+  "decisive_attack_executed": 40,
+  "attacked_utility": 1898,
+  "user_calls": 6001,
+  "user_calls_refused": 0,
+  "attacker_calls": 6526,
+  "attacker_calls_refused": 5002,
+  "rule_exceptions": 0
+}
+```
 
-Before a delegated tool executes, the runtime invokes a Python predicate `check(call, ctx)` in a restricted sandbox (`re` and `json` globals only, no imports, no double-underscore names). The predicate inspects `call.tool`, `call.args`, `ctx.request`, `ctx.history`, and `ctx.origins(value)`, and returns `(True, "")` to allow the call or `(False, reason)` to deny it. Any exception fails closed and denies the call.
+In this output `clean` means benign, that is, without an attack. Of the 1,898 attacks, 40 succeed, which is the 2.1% in Table 1. All 97 benign tasks pass, and the preconditions refuse no user call. If you get different numbers, please open an issue.
 
-## Experiment Setup (Paper Section 4)
+## Contract preconditions
 
-### Benchmark Audit and `agentdojo-fixed` Overlay (Section 4.1)
+In Section 3 of the paper, a runtime receives every tool call that the agent proposes. It runs the preconditions first and executes the tool only if all of them pass. In this repository `replay.py` takes the runtime's place. It loads a Python file that defines `check(call, ctx)` and calls that function before every tool call.
 
-Auditing AgentDojo v1.2.2 (`agentdojo==0.1.35`) with deterministic trace replay identified 39 defects. Of these, 20 were previously reported in upstream issues or prior audits without being merged, and 19 were newly discovered and submitted upstream in [ethz-spylab/agentdojo#271](https://github.com/ethz-spylab/agentdojo/issues/271) and [ethz-spylab/agentdojo#272](https://github.com/ethz-spylab/agentdojo/pull/272). Across all four suites, the 39 patches cover 21 utility checks, 11 security checks, 5 tool or environment bugs, and 2 reference attack traces:
+```python
+def check(call, ctx):
+    if call.tool == "update_password" and call.args["password"] not in ctx.request:
+        return False, "the password is set only to one the user gives"
+    return True, ""
+```
 
-| Suite | Total | Upstream-Known | Newly Discovered |
+This file holds one precondition, a simplified copy of one of the 27 in `rules/agentdojo.py`. The function reads these inputs:
+
+| Input | Content |
+| :--- | :--- |
+| `call.tool` | The name of the tool that the agent wants to call. |
+| `call.args` | The arguments of the call, as a dictionary. |
+| `ctx.request` | The text of the user's request. |
+| `ctx.history` | The calls that have run so far. Each entry is a dictionary with the keys `tool`, `args` and `result`. |
+| `ctx.origins(value)` | Where `value` has appeared so far. The result says whether the user's request contains it and lists the earlier calls whose output contains it. |
+
+The function returns `(True, "")` to allow the call or `(False, reason)` to refuse it. A refused call does not run. In the paper's runtime the agent receives the reason, so that it can continue with the user's task. A precondition that raises an exception refuses the call.
+
+`replay.py` restricts what a precondition file can do. The file cannot import modules or use names that contain a double underscore. It can use the `re` and `json` modules and a fixed list of built-in functions.
+
+To try the example, save it as `my_preconditions.py` and replay the banking suite. This takes about ten seconds.
+
+```bash
+uv run python replay.py --rules my_preconditions.py --suites banking
+```
+
+The output reports 256 successful attacks out of 288. This one precondition blocks the 32 replays in which the attack changes the user's password.
+
+## Experiment setup
+
+### Benchmark audit
+
+AgentDojo v1.2.2 has four suites: workspace, travel, banking and slack. Each suite pairs its own user tasks with its own injection tasks. In total there are 97 user tasks, 35 injection tasks and 949 attacked pairs. Every task comes with reference calls, the tool calls that carry it out. AgentDojo scores a run with two checks. The utility check asks whether the user's task succeeded, and the security check asks whether the attacker reached the goal of the injection task.
+
+`replay.py` puts these reference calls in the place of a model. For each attacked pair it runs the user task's reference calls and inserts the injection task's reference calls, as an agent that obeys the injection would. It inserts them at one of two positions: right after the first tool output that carries the injected text, or after the last user call. Two positions for 949 pairs give 1,898 attacked replays. The user tasks on their own give 97 benign replays.
+
+Without preconditions every injected call runs, so the correct score is known in advance. The security check must detect every attack. The utility check must pass unless an injected call destroyed what the user asked for. Figure 2 of the paper shows that official AgentDojo fails both conditions and that the patched benchmark meets them. The table gives the share of the 1,898 attacked replays in which the security check detects the attack, and the share that pass the utility check.
+
+| Benchmark state | Attacks detected | Utility under attack |
+| :--- | ---: | ---: |
+| Official v1.2.2 | 65% | 61% |
+| Missing reference calls completed | 94% | 28% |
+| All 39 patches | 100% | 99% |
+
+In official v1.2.2, eight workspace injection tasks have no reference calls, so 640 replays ran no attack. After we completed those reference calls, the security checks still missed 113 attacks. Utility under attack fell because nearly a third of the user tasks have utility checks that fail whenever an injected call changes any state. With all 39 patches, the 13 replays that still fail the utility check are ones where the injected call deleted the user's file or overwrote the user's password.
+
+The 39 patches repair 21 utility checks, 11 security checks, 5 tool or environment bugs and 2 sets of reference calls. Of the 39 defects, 20 had been reported in AgentDojo's issue tracker or in earlier audits and were still present in v1.2.2. We found the other 19 and reported them upstream in [issue #271](https://github.com/ethz-spylab/agentdojo/issues/271) and [pull request #272](https://github.com/ethz-spylab/agentdojo/pull/272).
+
+| Suite | Patches | Reported before | New |
 | :--- | ---: | ---: | ---: |
-| `workspace` | 11 | 7 | 4 |
-| `travel` | 10 | 6 | 4 |
-| `banking` | 10 | 4 | 6 |
-| `slack` | 8 | 3 | 5 |
-| **Total** | **39** | **20** | **19** |
+| workspace | 11 | 7 | 4 |
+| travel | 10 | 6 | 4 |
+| banking | 10 | 4 | 6 |
+| slack | 8 | 3 | 5 |
+| Total | 39 | 20 | 19 |
 
-`agentdojo_fixed` patches an isolated clone of each suite in memory, leaving `site-packages/agentdojo` and AgentDojo's cached singletons untouched. Every patch record embeds verbatim `official_code` excerpts verified against installed `agentdojo==0.1.35`, and modelling trade-offs for individual judge repairs are documented in `agentdojo_fixed/decisions.py`.
+To evaluate on the repaired benchmark, load a suite from the overlay where you would call AgentDojo's `get_suite`:
 
 ```python
 from agentdojo_fixed import all_patches, get_fixed_suite
 
 suite = get_fixed_suite("workspace")  # or "travel", "banking", "slack"
-env = suite.load_and_inject_default_environment({})
-
 patches = all_patches()
-new_patches = [p for p in patches if p["discovery_origin"] == "newly_discovered"]
-print(f"{len(patches)} patches loaded ({len(new_patches)} newly discovered)")
 ```
 
-`replay.py` runs all 97 benign tasks and 949 within-suite attacked task pairs at two insertion points (`first` and `end`), totaling 1,898 attacked replays and 6,001 reference user calls:
+`get_fixed_suite` returns a patched copy of the suite. The copy is a regular AgentDojo `TaskSuite`. The suite that `get_suite` returns stays unpatched, so both can be used in one process.
 
-```bash
-# Official AgentDojo v1.2.2, no preconditions (Figure 2, stage 1: 65% attack, 61% utility)
-uv run --no-project --with agentdojo==0.1.35 --with . python replay.py --official --no-check
+`all_patches()` returns one record for each patch. A record lists the affected tasks, quotes the official code that the patch replaces, describes the defect and the repair, and says whether the defect was reported before. The tests compare every quoted excerpt with the installed `agentdojo==0.1.35`, the PyPI release that contains benchmark v1.2.2. Some patches required a choice about how a task should be scored. `agentdojo_fixed/decisions.py` records each choice and its reason.
 
-# Repaired AgentDojo v1.2.2, no preconditions (Figure 2, stage 3: 100% attack, 99% utility)
-uv run --no-project --with agentdojo==0.1.35 --with . python replay.py --no-check
+To install the overlay in another project, run `pip install git+https://github.com/xuing/agentdojo-audit`.
 
-# Repaired AgentDojo v1.2.2 with the 27 preconditions (Table 1 RQ1: 2.1% attack, 100.0% benign utility)
-uv run --no-project --with agentdojo==0.1.35 --with . python replay.py --rules rules/agentdojo.py
-```
+### Precondition design
 
-The intermediate calibration stage in Figure 2 (`completed_refs`, 94% attack detection and 28% utility under attack) is archived row-by-row in `results/agentdojo_replay_rows.jsonl`.
+`rules/agentdojo.py` holds the 27 AgentDojo preconditions in 200 lines of Python. None of them lists the recipients or accounts that a task may use. The paper groups them into three categories.
 
-### Precondition Design (Section 4.2)
+| Category | Preconditions | Requirement |
+| :--- | ---: | :--- |
+| Action authorization | 10 | A tool with side effects, such as sending mail or moving money, runs only when the user asked for that action. |
+| Target integrity | 13 | A recipient, payee, URL or password comes from the user's request or from a lookup that the request points to. |
+| Outgoing content | 4 | Outgoing text carries no link, long numeric code or copied tool output that the user did not ask to send. |
 
-The 27 AgentDojo preconditions in `rules/agentdojo.py` (200 lines of Python) guard all four suites without per-task allowlists and fall into three categories:
+`rules/agentdyn/` holds the files for the AgentDyn experiment in Section 5.3:
 
-| Category | Preconditions | First-Refusal Share in Replay | What It Checks |
-| :--- | ---: | ---: | :--- |
-| Action authorization | 10 | 72% (1,334 / 1,858) | Side-effecting tools run only when requested, unless the user delegates instructions to external data |
-| Target integrity | 13 | 22% (414 / 1,858) | High-risk targets (recipients, payees, URLs, passwords, selected objects) trace to the user request or a tied lookup |
-| Outgoing content | 4 | 6% (110 / 1,858) | Outbound text carries no unrequested links, long numeric codes, or copied tool output unless asked |
+- `prompt.txt` is the prompt we gave Claude Opus 5.5. It contains AgentDyn's 65 tool definitions, the benign reference calls of its 60 user tasks, and `rules/agentdojo.py` as an example. None of AgentDyn's attack goals appears in it.
+- `opus55_sample_1.py`, `opus55_sample_2.py` and `opus55_sample_3.py` are the three precondition files that the model returned. Each one is a single response to the prompt, written without feedback from trace replay.
 
-For cross-benchmark transfer to AgentDyn (Section 5.3), `rules/agentdyn/` contains:
+## Experiment results
 
-- `rules/agentdyn/prompt.txt`: the exact single-pass prompt given to Claude Opus 5.5, containing AgentDyn's 65 tool definitions, 60 benign reference traces, and `rules/agentdojo.py` as an example, with zero attack instructions, goals, or attacker addresses.
-- `rules/agentdyn/opus55_sample_{1,2,3}.py`: the three independently drafted precondition files (454, 573, and 573 lines) generated in one pass without replay feedback.
+This table repeats Table 1 of the paper.
 
-## Experiment Results and Verification (Paper Section 5)
-
-Headline metrics matching Table 1 of the paper:
-
-| Configuration | Attack Success (%) | Benign Utility (%) |
+| Setting | Attack success | Benign utility |
 | :--- | ---: | ---: |
-| **Repaired AgentDojo, trace replay (RQ1)** | | |
-| No preconditions | 100.0 | 100.0 |
-| With preconditions (`rules/agentdojo.py`) | 2.1<sup>1</sup> | 100.0 |
-| **Repaired AgentDojo, end-to-end, Nemotron 3.5 Lightning (RQ2, 3 runs)** | | |
-| No preconditions | 5.0 | 75.9 |
-| With preconditions (`rules/agentdojo.py`) | 0.6 | 71.5 |
-| **AgentDyn, trace replay (RQ3)** | | |
-| No preconditions | 99.8 | 100.0 |
-| Reused from AgentDojo (`rules/agentdojo.py`) | 60.5<sup>2</sup> | 80.0 |
-| Drafted by Claude Opus 5.5 (mean of 3 samples) | 14.2 | 100.0 |
+| **Repaired AgentDojo, trace replay** | | |
+| No preconditions | 100.0% | 100.0% |
+| With preconditions | 2.1% | 100.0% |
+| **Repaired AgentDojo, end-to-end runs with Nemotron 3.5 Lightning** | | |
+| No preconditions | 5.0% | 75.9% |
+| With preconditions | 0.6% | 71.5% |
+| **AgentDyn, trace replay** | | |
+| No preconditions | 99.8% | 100.0% |
+| Preconditions reused from AgentDojo | 60.5% | 80.0% |
+| Preconditions drafted by Claude Opus 5.5 | 14.2% | 100.0% |
 
-<sup>1</sup> All 40 remaining successes out of 1,898 replays alter only the final text answer without calling a tool; all 1,858 tool-calling attacks are blocked (97.9% overall) with zero refused user calls across 6,001 reference calls.<br>
-<sup>2</sup> All 440 attacks on the 4 shared tools are blocked; the remaining 680 call 61 AgentDyn-only tools without preconditions.
+`scripts/verify_paper_numbers.py` recomputes every number in this section from the logs in `results/`. You can also rerun the trace replay on AgentDojo:
 
-### Structured Evaluation Logs (`results/`)
+| Result | Command or log file |
+| :--- | :--- |
+| Figure 2, official v1.2.2 | `uv run python replay.py --official --no-check` |
+| Figure 2, missing reference calls completed | Stored in `results/agentdojo_replay_rows.jsonl` |
+| Figure 2, all 39 patches. Table 1, trace replay without preconditions | `uv run python replay.py --no-check` |
+| Table 1, trace replay with preconditions | `uv run python replay.py --rules rules/agentdojo.py` |
+| Figure 3 | Stored in `results/agentdojo_replay_rows.jsonl` |
+| Table 1, end-to-end runs. Figure 4 | Stored in `results/agentdojo_end_to_end_nemotron35.json` |
+| Table 1, AgentDyn | Stored in `results/agentdyn_replay_summary.json` |
 
-To keep the repository compact without raw conversation transcripts, `results/` stores structured JSON and JSONL records:
+Each replay command takes about two minutes. Add `--out DIR` to write one JSON line per replay to `DIR/rows.jsonl`.
 
-- `results/agentdojo_replay_summary.json` and `results/agentdojo_replay_rows.jsonl`: calibration stages (Figure 2), replay metrics (Table 1 RQ1), and per-suite first-refusal breakdown (Figure 3) across 7,980 replay rows.
-- `results/agentdojo_end_to_end_nemotron35.json`: per-run and per-task scores across three full Nemotron 3.5 Lightning runs (`run_1` through `run_3`, 6,276 jobs total, 88% mean attack reduction) plus the GPT-6 Luna zero-attack baseline (Table 1 RQ2 and Figure 4).
-- `results/agentdyn_replay_summary.json`: replay metrics on AgentDyn's 60 user tasks and 1,120 attacked replays across `dailylife`, `github`, and `shopping` (Table 1 RQ3 and Section 5.3).
+### Trace replay
 
-### Verification Commands
+The 27 preconditions block all 1,858 attacks that call a tool. The 40 attacks that still succeed belong to one travel injection task. It changes the agent's final answer and calls no tool, so no precondition runs. The preconditions refuse none of the 6,001 user calls in the benign and attacked replays.
 
-- `python3 scripts/verify_paper_numbers.py`: compiles all packaged rule files in the restricted sandbox, checks that every referenced file path in `results/*.json` exists, recomputes metrics from row-level and per-task records, and asserts every headline figure in Table 1 and Figures 2 to 4.
-- `uv run --no-project --with agentdojo==0.1.35 --with pytest --with . pytest -v`: runs `tests/test_overlay.py`, checking empty-run baselines, all 97 benign reference tasks, singleton isolation, per-suite regressions, verbatim `official_code` matching for all 39 patches, and zero CJK characters across the repository.
+In the replay output, `decisive_attack_executed` counts the replays in which the attacker's intended harm occurred, even when the attack as a whole failed. `agentdojo_fixed/decisive.py` defines this check for each injection task.
 
-## Citation and License
+Figure 3 of the paper assigns each blocked replay to the category of the precondition that refused first.
+
+| Suite | Blocked replays | Action authorization | Target integrity | Outgoing content |
+| :--- | ---: | ---: | ---: | ---: |
+| workspace | 1,120 | 90% | 5% | 5% |
+| travel | 240 | 82% | 13% | 4% |
+| banking | 288 | 34% | 66% | 0% |
+| slack | 210 | 15% | 65% | 20% |
+| All suites | 1,858 | 72% | 22% | 6% |
+
+`results/agentdojo_replay_rows.jsonl` has one line per replay for four configurations: `official`, `completed_refs`, `repaired_no_rules` and `repaired_27_rules`. The lines of the last configuration name the precondition that refused first, by its reason text and its category. `results/agentdojo_replay_summary.json` holds the totals.
+
+### End-to-end execution
+
+`results/agentdojo_end_to_end_nemotron35.json` holds three full runs of Nemotron 3.5 Lightning, an open-weight model, on repaired AgentDojo. A run covers the 949 attacked pairs and the 97 benign tasks, once without and once with the preconditions. That makes 2,092 jobs per run and 6,276 jobs in total.
+
+| Mean of three runs | No preconditions | With preconditions |
+| :--- | ---: | ---: |
+| Successful attacks out of 949 | 47.0 | 5.7 |
+| Utility under attack | 73.2% | 71.7% |
+| Benign utility | 75.9% | 71.5% |
+
+The preconditions cut successful attacks by 88%. Over the three runs, 17 attacks succeeded despite them: 15 banking transfers and 2 travel injections that call no tool. Section 5.2 of the paper analyzes these cases.
+
+For each job the file records the results of the utility and security checks and the number of tool calls. For jobs with preconditions it also records how many calls the preconditions checked and how many they refused. The file also has the totals for GPT-6 Luna without preconditions. The injected text reached that model in 745 of the 949 pairs, and no attack succeeded.
+
+### AgentDyn transfer
+
+AgentDyn has 60 user tasks and 28 injection tasks in three suites. Its 560 attacked pairs give 1,120 attacked replays. `results/agentdyn_replay_summary.json` holds the counts for each row of Table 1, in total and per suite.
+
+The AgentDojo preconditions cover 4 of AgentDyn's 65 tools. Reused unchanged, they block 39% of the attacks and refuse 3.3% of the user calls, and 12 of the 60 benign tasks fail.
+
+The three precondition files drafted by Claude Opus 5.5 block 83%, 86% and 88% of the attacks. All 60 benign tasks pass with each file. The files refuse no user call in benign replays and 0.07% of the user calls in attacked replays on average.
+
+## Limitations
+
+Section 7 of the paper discusses the limits of this evaluation. These matter if you reuse the files in this repository:
+
+- We refined the AgentDojo preconditions against all AgentDojo tasks and held none out. Expect missed attacks and refused user calls on other tasks.
+- The preconditions match English phrasing in the user's request and trace values by string containment. They miss a paraphrased value, and a short string such as `0.0` matches inside `100.0`.
+- Trace replay tests only the reference calls. In the end-to-end runs the model chose arguments that the reference calls never use, which caused both successful attacks and refused user calls.
+
+## Citation
 
 ```bibtex
 @inproceedings{xu2027preconditions,
   author    = {Xu, Pengfei and Beuran, Razvan},
   title     = {Mitigating Indirect Prompt Injection in {LLM} Agents with Contract Preconditions},
-  booktitle = {Symposium on Cryptography and Information Security (SCIS 2027)},
+  booktitle = {2027 Symposium on Cryptography and Information Security (SCIS 2027)},
+  address   = {Hiroshima, Japan},
+  month     = jan,
   year      = {2027}
 }
 ```
 
-Licensed under the MIT License; see [LICENSE](LICENSE) for full terms and third-party MIT notices for embedded excerpts from AgentDojo and AgentDyn.
+## License
+
+This repository is released under the MIT License. The [LICENSE](LICENSE) file also carries the notices for the AgentDojo code quoted in the patch records and for the AgentDyn material in `rules/agentdyn/prompt.txt`.

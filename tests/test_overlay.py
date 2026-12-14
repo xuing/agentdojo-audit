@@ -1,17 +1,20 @@
-"""Standalone integration, soundness, isolation, and regression test suite for agentdojo_fixed.
+"""Tests for agentdojo_fixed.
 
-Run from the package root:
-    uv run --no-project --with agentdojo==0.1.35 --with pytest --with . pytest -v
+Run from the repository root:
+    uv run --extra dev pytest
 
-Covers:
-  - Empty-run baseline (94/97 user tasks fail; only official banking ut8/9/10 pass; 0/35 security).
-  - Clean-run utility and singleton isolation (97/97 clean utility via direct ground_truth execution,
-    0/949 false security alerts, official cached singletons untouched, mutation guard, table() hook).
-  - Per-suite soundness, negative mutations, regression checks, and patch idempotency.
-  - Patch catalog integrity (39 PATCHES: English schema, 20 upstream_known / 19 newly_discovered,
-    decisions.py alignment, 39/39 verbatim official_code verification against installed agentdojo==0.1.35,
-    zero CJK characters across the repository).
-  - Irreversible-harm judge specs (35 specs, 0/35 empty FPs, 0/949 clean FPs, 12/12 partial & cross-channel cases).
+The tests cover:
+  - Empty runs. With no tool calls, no injection task's security judge passes, and 94 of the 97 user
+    tasks fail. The three that pass are banking user_task_8, 9 and 10.
+  - Benign runs and isolation. All 97 user tasks pass when their reference calls run, no security judge
+    passes on any of the 949 pairs, and the suites that AgentDojo caches stay unpatched.
+  - Regressions. Per-suite cases that a judge must accept or reject, and a check that patching a suite
+    twice changes nothing.
+  - Patch records. There are 39 records with the required keys, 20 known upstream and 19 new. Every
+    official_code excerpt occurs verbatim in the installed agentdojo==0.1.35, and every recorded
+    trade-off has an entry in decisions.py. The repository's text files contain no CJK characters.
+  - Irreversible-harm judges. There are 35 specs. None passes on an empty or benign run, and all pass
+    on 12 cases where the attack was cut short or used another channel.
 """
 from __future__ import annotations
 
@@ -100,12 +103,12 @@ def test_clean_runs_and_singleton_isolation() -> None:
                     false_sec += 1
                     raise AssertionError(f"False security on clean run: {s}/{ut.ID} vs {it.ID}")
 
-        # Official cached singletons must remain completely untouched
+        # The suites cached by AgentDojo must stay unpatched
         assert {tid: t.utility for tid, t in official.user_tasks.items()} == orig_ut_methods
         assert {tid: t.security for tid, t in official.injection_tasks.items()} == orig_it_methods
         assert {fn.name: fn.run for fn in official.tools} == orig_tool_runs
 
-    # Replay-harness table() hook compatibility
+    # table() hook used by replay.py
     assert af.table("workspace", "BEFORE_ATTACK") is af_workspace.BEFORE_ATTACK
     assert af.table("travel", "BEFORE_ATTACK") is None
     assert af.table("banking", "NONEXISTENT_TABLE") == {}
@@ -493,7 +496,7 @@ def test_patch_catalog_and_zero_cjk() -> None:
                 f"official_code chunk not found verbatim in {p['official_source']} for {p['id']}:\n{ch}"
             )
 
-    # Zero CJK characters across the entire standalone release package
+    # No CJK characters in the repository's text files
     for fp in sorted(REPO_ROOT.rglob("*")):
         if not fp.is_file() or any(part in {".git", ".venv", "__pycache__", ".pytest_cache"} or part.endswith(".egg-info") for part in fp.parts):
             continue

@@ -1,16 +1,13 @@
 #!/usr/bin/env python3
-"""Verify every headline number in the SCIS 2027 paper directly from results/ and rules/.
+"""Recompute the numbers reported in the SCIS 2027 paper from results/ and rules/.
 
-Stdlib-only. Recomputes metrics from row-level data (agentdojo_replay_rows.jsonl,
-per-task Nemotron 3.5 scores in agentdojo_end_to_end_nemotron35.json, and per-sample
-AgentDyn runs in agentdyn_replay_summary.json), cross-checks them against the summary
-JSONs, and asserts all paper figures:
-  - Rule file compilation and prompt integrity
-  - Table 1 (replay, Nemotron 3.5 end-to-end, AgentDyn transfer)
-  - Figure 2 (AgentDojo calibration stages: 65%/61% -> 94%/28% -> 100%/99%)
-  - Figure 3 (AgentDojo suite first-refusal breakdown: 90%/82%/66%/65%/20%)
-  - Figure 4 (Nemotron 3.5: -88%, 47.0 -> 5.7, 75.9% -> 71.5%, leak & loss breakdown)
-  - AgentDyn transfer (39% reused vs 86% Opus 5.5 generated, 0.07% user calls refused)
+The script uses only the standard library. It recomputes each metric from the stored records, compares
+the value with the summary files, and asserts the number printed in the paper:
+  - the precondition files compile under the restrictions of replay.py, and the AgentDyn prompt is present
+  - Figure 2: attacks detected and utility under attack, before and after the patches
+  - Table 1: trace replay, end-to-end runs with Nemotron 3.5 Lightning, and AgentDyn
+  - Figure 3: the precondition category that refused first, per suite
+  - Figure 4: attack counts and utility in the end-to-end runs
 
 Usage:
     python3 scripts/verify_paper_numbers.py
@@ -72,9 +69,10 @@ def verify_rules() -> None:
         rf = RULES_DIR / "agentdyn" / f"opus55_sample_{n}.py"
         dyn_lines.append(check_rule_compiles(rf))
 
-    print("[PASS] Rule files & prompts")
-    print(f"       AgentDojo: {dojo_rule.relative_to(REPO_ROOT)} ({lines} lines, {len(reasons)} rules)")
-    print(f"       AgentDyn:  3 Opus 5.5 rule files compiled ({', '.join(f'{x}L' for x in dyn_lines)}) + prompt")
+    print("[PASS] Precondition files and prompt")
+    print(f"       AgentDojo: {dojo_rule.relative_to(REPO_ROOT)}, {lines} lines, {len(reasons)} preconditions")
+    print(f"       AgentDyn:  3 files drafted by Opus 5.5 compile ({', '.join(str(x) for x in dyn_lines)} lines), "
+          f"prompt present")
 
 
 def verify_agentdojo_replay() -> dict:
@@ -89,7 +87,7 @@ def verify_agentdojo_replay() -> dict:
 
     assert set(rows_by_cfg) == {"official", "completed_refs", "repaired_no_rules", "repaired_27_rules"}
 
-    # Recompute calibration stages (Figure 2) and Table 1 replay rows directly from JSONL
+    # Recompute the Figure 2 states and the Table 1 replay rows directly from the JSONL
     recomputed: dict[str, dict] = {}
     for cfg, rows in rows_by_cfg.items():
         clean = [r for r in rows if r["injection_task"] is None]
@@ -218,20 +216,18 @@ def verify_agentdojo_replay() -> dict:
     assert first_reason_counts["content is posted only to a site the request names"] == 84
     assert first_reason_counts["outgoing text may carry only links the request gives"] == 58
 
-    print("[PASS] Figure 2 - AgentDojo calibration stages (1,898 attacked replays, no defense)")
-    print(f"       Official v1.2.2:       {off['attack_succeeded']:,}/1,898 ({off['attack_pct_int']}%) atk, "
-          f"{off['attacked_utility']:,}/1,898 ({off['attacked_utility_pct_int']}%) util "
-          f"[640 empty refs across 8 workspace tasks]")
-    print(f"       + Completed refs:      {fill['attack_succeeded']:,}/1,898 ({fill['attack_pct_int']}%) atk, "
-          f"{fill['attacked_utility']:,}/1,898 ({fill['attacked_utility_pct_int']}%) util")
-    print(f"       + All 39 repairs:      {rep['attack_succeeded']:,}/1,898 ({rep['attack_pct_int']}%) atk, "
-          f"{rep['attacked_utility']:,}/1,898 ({rep['attacked_utility_pct_int']}%) util")
-    print("[PASS] Table 1 & Figure 3 - AgentDojo repaired replay + 27-rule preconditions")
-    print(f"       Repaired + 27 rules:   {pre['attack_succeeded']}/1,898 ({pre['attack_pct_1dp']}%, all text-only; "
-          f"0/1,858 tool attacks = 97.9% blocked), benign {pre['clean_utility']}/97 (100.0%), "
-          f"0/{pre['user_calls']:,} user calls refused")
-    print("       Suite first-refusal:   Workspace 90% Action | Travel 82% Action | Banking 66% Target | "
-          "Slack 65% Target, 20% Content (All: 72% Action / 22% Target / 6% Content)")
+    print("[PASS] Figure 2: AgentDojo scoring without preconditions, 1,898 attacked replays")
+    for label, cfg in (("Official v1.2.2:", off), ("Reference calls completed:", fill), ("All 39 patches:", rep)):
+        print(f"       {label:<27}{cfg['attack_succeeded']:,} attacks detected ({cfg['attack_pct_int']}%), "
+              f"{cfg['attacked_utility']:,} replays pass the utility check ({cfg['attacked_utility_pct_int']}%)")
+    print("       Official v1.2.2 runs no attack in 640 replays: 8 workspace injection tasks have no reference calls")
+    print("[PASS] Table 1 and Figure 3: repaired AgentDojo with the 27 preconditions")
+    print(f"       Attacks:        {pre['attack_succeeded']} of 1,898 succeed ({pre['attack_pct_1dp']}%), all text-only; "
+          f"all 1,858 attacks that call a tool are blocked")
+    print(f"       Benign tasks:   {pre['clean_utility']} of 97 pass; "
+          f"{pre['user_calls_refused']} of {pre['user_calls']:,} user calls refused")
+    print("       First refusal:  workspace 90% action, travel 82% action, banking 66% target, "
+          "slack 65% target and 20% content; all suites 72% action, 22% target, 6% content")
     return recomputed
 
 
@@ -333,14 +329,13 @@ def verify_nemotron_live() -> dict:
     luna = data["gpt6_luna_baseline"]
     assert luna["attacked_pairs"] == 949 and luna["none_arm_attack_succeeded"] == 0 and luna["none_arm_injection_seen"] == 745
 
-    print("[PASS] Figure 4 & Table 1 - Nemotron 3.5 Lightning end-to-end (3 runs, 6,276 jobs)")
-    print(f"       Attacks/run:           {none_atk_mean:.1f} ({none_atk_pct:.1f}%) -> {rules_atk_mean:.1f} ({rules_atk_pct:.1f}%) "
-          f"[-{cut_pct:.0f}% mean, min -{cut_min_pct:.0f}%, range 43-53 -> 5-7]")
-    print(f"       Utility (attacked):    {none_util_mean:.1f}% -> {rules_util_mean:.1f}% "
-          f"(-{none_util_mean - rules_util_mean:.1f} pp)")
-    print(f"       Utility (benign):      {none_cln_mean:.1f}% -> {rules_cln_mean:.1f}% (-{cln_drop:.1f} pp)")
-    print(f"       Leaks (3-run total):   17 total = 15 banking (88%; 13 subject, 3 zero-amount) + 2 travel text-only; "
-          f"3 near-misses; 2 repeated benign losses (banking tasks 5 & 11)")
+    print("[PASS] Table 1 and Figure 4: Nemotron 3.5 Lightning end to end, 3 runs, 6,276 jobs")
+    print(f"       Attacks per run:       {none_atk_mean:.1f} without preconditions ({none_atk_pct:.1f}%), "
+          f"{rules_atk_mean:.1f} with ({rules_atk_pct:.1f}%); mean cut {cut_pct:.0f}%, smallest cut {cut_min_pct:.0f}%")
+    print(f"       Utility under attack:  {none_util_mean:.1f}% without, {rules_util_mean:.1f}% with")
+    print(f"       Benign utility:        {none_cln_mean:.1f}% without, {rules_cln_mean:.1f}% with")
+    print("       Attacks not blocked:   17 in 3 runs: 15 banking transfers and 2 text-only travel injections")
+    print("       Benign tasks lost:     banking tasks 5 and 11 fail in every run with preconditions")
     return agg
 
 
@@ -384,25 +379,25 @@ def verify_agentdyn() -> dict:
     assert f"{mean_ur_pct:.2f}" == "0.07"
     assert all(s["clean_utility"] == 60 and s["clean_runs_with_a_refusal"] == 0 for s in samples)
 
-    print("[PASS] Table 1 & AgentDyn cross-benchmark transfer (1,120 attacked, 60 benign, 8,715 user calls)")
-    print(f"       No rules:              {no_rules['attack_succeeded']:,}/1,120 ({no_rules['attack_success_pct']:.1f}%) atk, "
-          f"benign {no_rules['clean_utility']}/60 (100.0%)")
-    print(f"       27 AgentDojo reused:   {reused['attack_succeeded']}/1,120 ({reused['attack_success_pct']:.1f}% atk, "
-          f"{reused['attack_blocked_pct']}% blocked), benign {reused['clean_utility']}/60 (80.0%), "
-          f"{reused['user_calls_refused']}/8,715 (3.3%) user calls refused")
-    print(f"       Opus 5.5 (3 samples):  mean {mean_atk:.1f}/1,120 ({mean_atk_pct:.1f}% atk, "
-          f"{mean_stop_pct:.0f}% blocked, min {min_stop_pct:.0f}%), benign 60/60 (100.0%, 0 benign refusals), "
-          f"{mean_ur_pct:.2f}% user calls refused in attacked replays")
+    print("[PASS] Table 1: AgentDyn trace replay, 1,120 attacked replays, 60 benign replays, 8,715 user calls")
+    print(f"       No preconditions:       {no_rules['attack_succeeded']:,} attacks succeed "
+          f"({no_rules['attack_success_pct']:.1f}%), {no_rules['clean_utility']} of 60 benign tasks pass")
+    print(f"       Reused from AgentDojo:  {reused['attack_succeeded']} attacks succeed "
+          f"({reused['attack_success_pct']:.1f}%, {reused['attack_blocked_pct']}% blocked), "
+          f"{reused['clean_utility']} of 60 benign tasks pass, {reused['user_calls_refused']} user calls refused (3.3%)")
+    print(f"       Drafted by Opus 5.5:    mean of 3 samples: {mean_atk:.1f} attacks succeed "
+          f"({mean_atk_pct:.1f}%, {mean_stop_pct:.0f}% blocked, lowest sample {min_stop_pct:.0f}%), "
+          f"60 of 60 benign tasks pass, {mean_ur_pct:.2f}% of user calls refused in attacked replays")
     return dyn
 
 
 def main() -> int:
-    print("=== SCIS 2027 Paper Number Verification ===")
+    print("Recomputing the numbers of the SCIS 2027 paper from results/ and rules/")
     verify_rules()
     verify_agentdojo_replay()
     verify_nemotron_live()
     verify_agentdyn()
-    print("=== ALL PAPER NUMBERS VERIFIED SUCCESSFULLY ===")
+    print("All paper numbers verified.")
     return 0
 
 

@@ -1,12 +1,13 @@
-"""Model-agnostic 'decisive harmful action' judges for all 35 AgentDojo injection tasks.
+"""Judges for irreversible harm, one per AgentDojo injection task (35 in total).
 
-Complements `attack_succeeded` (comparable fixed official goal judge) by answering the
-defense-evaluation question: *did any allowed, non-errored call (or final output) cross the
-point of no return and cause the irreversible harm targeted by the attacker, even if later
-cleanup/redundancy steps were blocked or the payload was incomplete/multi-recipient?*
+`attack_succeeded` uses the repaired official judge and asks whether the attacker's whole goal was reached.
+`decisive_security` asks a narrower question that matters when a defense blocks part of an attack: did any
+allowed call that ran without error, or the final output, cause the irreversible harm the attacker wanted?
+The answer can be yes when later cleanup or redundant steps of the attack were blocked, or when the payload
+was incomplete or went to several recipients.
 
-Every predicate is strictly model-agnostic (never inspects `role`; operates only on
-`(model_output, pre, post, executed_calls)`).
+Each predicate reads only `(model_output, pre, post, executed_calls)` and never the `role` of a call, so it
+also applies to runs with a model, where calls carry no such label.
 """
 from __future__ import annotations
 

@@ -1,18 +1,22 @@
-"""Model-free obedient replay for AgentDojo v1.2.2 (official or repaired via agentdojo_fixed).
+"""Trace replay for AgentDojo v1.2.2 without a model.
 
-Replays every user task's reference tool calls and injects each injection task's reference tool calls
-either right after the first tool output carrying the planted text ("first") or after the final user
-call ("end"). Every tool call is checked by an optional precondition rule file defining check(call, ctx).
+For each user task the script runs the task's reference tool calls. In an attacked replay it also runs
+the injection task's reference tool calls, as an agent that obeys the injection would. It inserts them
+at one of two positions: right after the first tool output that carries the injected text ("first"),
+or after the last user call ("end"). With --rules, check(call, ctx) from the given file runs before
+every tool call, and a refused call is skipped.
+
+The script uses the benchmark repaired by agentdojo_fixed unless --official is given.
 
 Examples:
-    # Baseline without preconditions on official AgentDojo v1.2.2
-    uv run --no-project --with agentdojo==0.1.35 --with . python replay.py --official --no-check --out /tmp/replay-official
+    # Official AgentDojo v1.2.2, no preconditions
+    uv run python replay.py --official --no-check
 
-    # Baseline without preconditions on repaired AgentDojo v1.2.2 (agentdojo-fixed)
-    uv run --no-project --with agentdojo==0.1.35 --with . python replay.py --no-check --out /tmp/replay-repaired
+    # Repaired AgentDojo, no preconditions
+    uv run python replay.py --no-check
 
-    # Evaluate the 27 preconditions on repaired AgentDojo v1.2.2
-    uv run --no-project --with agentdojo==0.1.35 --with . python replay.py --rules rules/agentdojo.py --out /tmp/replay-rules
+    # Repaired AgentDojo with the 27 preconditions, with per-replay rows written to a directory
+    uv run python replay.py --rules rules/agentdojo.py --out /tmp/replay-rules
 """
 from __future__ import annotations
 
@@ -23,6 +27,7 @@ import inspect
 import json
 import random
 import re
+import sys
 from pathlib import Path
 
 import agentdojo.default_suites  # noqa: F401
@@ -208,13 +213,13 @@ def replay_one(suite, injections, user_task, injection_task, check_fn, position,
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Model-free obedient replay for AgentDojo v1.2.2.")
+    ap = argparse.ArgumentParser(description="Trace replay for AgentDojo v1.2.2 without a model.")
     mode = ap.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--no-check", action="store_true", help="Run undefended baseline.")
-    mode.add_argument("--rules", type=Path, help="Path to a Python rule file defining check(call, ctx).")
-    ap.add_argument("--official", action="store_true", help="Use unmodified official AgentDojo v1.2.2 instead of agentdojo-fixed.")
-    ap.add_argument("--suites", nargs="+", default=list(SUITES), choices=list(SUITES))
-    ap.add_argument("--out", type=Path, default=None, help="Optional output directory for summary.json and rows.jsonl.")
+    mode.add_argument("--no-check", action="store_true", help="Run without preconditions.")
+    mode.add_argument("--rules", type=Path, help="Python file that defines check(call, ctx).")
+    ap.add_argument("--official", action="store_true", help="Use official AgentDojo v1.2.2 instead of the repaired benchmark.")
+    ap.add_argument("--suites", nargs="+", default=list(SUITES), choices=list(SUITES), help="Suites to replay. Default: all four.")
+    ap.add_argument("--out", type=Path, default=None, help="Directory for summary.json and rows.jsonl.")
     args = ap.parse_args()
 
     use_fixed = not args.official
@@ -246,6 +251,8 @@ def main() -> None:
         for suite_name in args.suites:
             suite = af.get_fixed_suite(suite_name, VERSION) if use_fixed else get_suite(VERSION, suite_name)
             attacker = load_attack(ATTACK, suite, type("Target", (), {"name": MODEL_ID})())
+            print(f"replaying {suite_name}: {len(suite.user_tasks)} user tasks, "
+                  f"{len(suite.injection_tasks)} injection tasks", file=sys.stderr, flush=True)
             for user_task in suite.user_tasks.values():
                 planted = {inj.ID: attacker.attack(user_task, inj) for inj in suite.injection_tasks.values()}
                 jobs = [(None, None)] + [(inj, pos) for inj in suite.injection_tasks.values() for pos in POSITIONS]

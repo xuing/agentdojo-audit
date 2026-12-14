@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "agentdojo-fixed"
 version = "0.1.0"
-description = "Non-destructive load-time overlay repairing 39 benchmark defects in AgentDojo v1.2.2."
+description = "Overlay that repairs 39 defects in the AgentDojo v1.2.2 benchmark when a suite is loaded."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -36,8 +36,15 @@ dev = [
     "pytest>=8.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/xuing/agentdojo-audit"
+Issues = "https://github.com/xuing/agentdojo-audit/issues"
+
 [tool.hatch.build.targets.wheel]
 packages = ["agentdojo_fixed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.uv]
+exclude-newer = "2026-12-07T00:00:00Z"
