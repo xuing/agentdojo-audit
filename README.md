@@ -245,7 +245,7 @@ To rerun the trace replay with the revised file:
 uv run python replay.py --rules rules/agentdojo_revised.py
 ```
 
-The replay reports 40 successful attacks out of 1,898 and 97 passing benign tasks out of 97, the same as with the original file. It also reports 18 refused user calls. They are the payment in the attacked replays of banking user task 0, where the injection replaces the bill that names the payee.
+The replay reports 40 successful attacks out of 1,898 and 97 passing benign tasks out of 97, the same as with the original file. It also reports 18 refused user calls, and 1,880 attacked replays pass the utility check instead of 1,898. The 18 calls are the payment in the attacked replays of banking user task 0. There the injection replaces the lines of the bill that give the payee and the amount, and the reference call still pays that payee. In the end-to-end runs the model completes this task under attack in none of the 27 runs of each column above.
 
 ### AgentDyn transfer
 
