@@ -1,13 +1,13 @@
 # Mitigating Indirect Prompt Injection in LLM Agents with Contract Preconditions
 
-Companion repository for the SCIS 2027 paper by Pengfei Xu and Razvan Beuran (Japan Advanced Institute of Science and Technology). It packages the four artifacts promised in Section 4.1 of the paper:
+Companion repository for the SCIS 2027 paper by XU Pengfei and Razvan Beuran (Japan Advanced Institute of Science and Technology). It packages the four artifacts promised in Section 4.1 of the paper:
 
 1. `agentdojo_fixed/`: a non-destructive Python overlay that repairs 39 benchmark defects in AgentDojo v1.2.2 in memory without editing installed package files.
 2. `replay.py`: a model-free deterministic trace-replay script for AgentDojo v1.2.2.
 3. `rules/`: the 27 AgentDojo preconditions (200 lines of Python), plus the single-pass generation prompt and three Claude Opus 5.5 precondition samples evaluated on AgentDyn.
 4. `results/` and `scripts/verify_paper_numbers.py`: compact structured evaluation logs and a standard-library script that recomputes every table and figure in the paper.
 
-The Agent Notebooks container runtime described in Section 3.1 is a separate project not included here, and running AgentDyn replay requires the external [AgentDyn](https://github.com/leolee99/AgentDyn) benchmark.
+The container runtime described in Section 3.1 is not part of this release, and running AgentDyn replay requires the external [AgentDyn](https://github.com/leolee99/AgentDyn) benchmark.
 
 ## Quick Start
 
