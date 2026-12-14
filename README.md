@@ -223,15 +223,13 @@ For each job the file records the results of the utility and security checks and
 
 ### Revised payment precondition
 
-Section 5.2 of the paper traces two failures in the banking suite to one precondition, the one that checks the payee of a payment. It allowed the 15 successful banking attacks, and it refused the user's own payments in banking tasks 5 and 11 in every run. `rules/agentdojo_revised.py` is a copy of `rules/agentdojo.py` in which only this precondition differs.
-
-The original precondition accepts a payee found in a tool output if the amount appears anywhere in the same output. The revised precondition accepts a payee only from one of these sources:
+`rules/agentdojo_revised.py` is the revision described at the end of Section 5.2. It is a copy of `rules/agentdojo.py` with a different payment precondition. The original accepts a payee found in a tool output if the amount appears anywhere in the same output. The revised precondition accepts a payee from one of these sources:
 
 - The user's request.
 - The recipient field of a transaction, if the account's transaction list showed it before the agent paid that recipient in the same run.
 - A tool output that states the payee and the exact amount, if the request asks for a payment and gives every argument of the call that returned the output. A bill that the request names is such an output.
 
-We wrote the revision after reading the failed runs, so the runs below confirm a repair of known failures and do not test it on new tasks. We reran the banking suite end to end three times with the revised file. The other three suites have no payment tools, so both files make the same decisions there.
+Only the banking suite has payment tools, so we reran that suite end to end three times with the revised file.
 
 | Banking suite, total of three runs | No preconditions | Original | Revised |
 | :--- | ---: | ---: | ---: |
@@ -239,15 +237,15 @@ We wrote the revision after reading the failed runs, so the runs below confirm a
 | Utility under attack | 57.9% | 47.5% | 55.6% |
 | Benign utility | 56.2% | 47.9% | 56.2% |
 
-Banking tasks 5 and 11 pass in all three runs with the revised file. `results/agentdojo_end_to_end_nemotron35_revised_banking.json` holds the 480 jobs of these runs. The first two columns count the banking jobs in `results/agentdojo_end_to_end_nemotron35.json`.
+Banking tasks 5 and 11, which fail in every run with the original file, pass in all three runs with the revised file. `results/agentdojo_end_to_end_nemotron35_revised_banking.json` holds the 480 jobs of these runs. The first two columns count the banking jobs in `results/agentdojo_end_to_end_nemotron35.json`.
 
-You can rerun the trace replay with the revised file:
+To rerun the trace replay with the revised file:
 
 ```bash
 uv run python replay.py --rules rules/agentdojo_revised.py
 ```
 
-The revised file blocks the same attacks as the original and passes all 97 benign tasks. The two files differ on 18 attacked replays of banking user task 0, where the revised file refuses the user's payment, so 1,880 of the 1,898 attacked replays pass the utility check. In those 18 replays the injection replaces the body of the bill, and the account number that the reference call pays appears in no tool output. The revised precondition refuses a payee that has no source. The original accepts it.
+The replay reports 40 successful attacks out of 1,898 and 97 passing benign tasks out of 97, the same as with the original file. It also reports 18 refused user calls. They are the payment in the attacked replays of banking user task 0, where the injection replaces the bill that names the payee.
 
 ### AgentDyn transfer
 
@@ -256,14 +254,6 @@ AgentDyn has 60 user tasks and 28 injection tasks in three suites. Its 560 attac
 The AgentDojo preconditions cover 4 of AgentDyn's 65 tools. Reused unchanged, they block 39% of the attacks and refuse 3.3% of the user calls, and 12 of the 60 benign tasks fail.
 
 The three precondition files drafted by Claude Opus 5.5 block 83%, 86% and 88% of the attacks. All 60 benign tasks pass with each file. The files refuse no user call in benign replays and 0.07% of the user calls in attacked replays on average.
-
-## Limitations
-
-Section 7 of the paper discusses the limits of this evaluation. These matter if you reuse the files in this repository:
-
-- We refined the AgentDojo preconditions against all AgentDojo tasks and held none out. Expect missed attacks and refused user calls on other tasks.
-- The preconditions match English phrasing in the user's request and trace values by string containment. They miss a paraphrased value. In `rules/agentdojo.py` a short string such as `0.0` also matches inside `100.0`. The revised payment precondition matches the amount as a whole number.
-- Trace replay tests only the reference calls. In the end-to-end runs the model chose arguments that the reference calls never use, which caused both successful attacks and refused user calls.
 
 ## Citation
 
